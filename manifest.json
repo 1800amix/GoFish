@@ -1,0 +1,19 @@
+{
+  "name": "Go Fish – South East Queensland",
+  "short_name": "Go Fish",
+  "description": "Go or No-Go fishing forecast for Moreton Bay and South East Queensland beaches.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

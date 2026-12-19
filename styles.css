@@ -1,3 +1,4 @@
+/* Go Fish v5 – Dark Mode + Responsive Beach Backdrop */
 :root {
   --bg: #0d1117;
   --surface: #1f2937;
@@ -316,14 +317,8 @@ button:focus-visible {
   margin-bottom: 3px;
 }
 
-.species-card-name {
-  font-weight: 700;
-  color: #fff;
-}
-
-.species-card-window {
-  color: rgba(255, 255, 255, 0.85);
-}
+.species-card-name { font-weight: 700; color: #fff; }
+.species-card-window { color: rgba(255, 255, 255, 0.85); }
 
 .flag-banner {
   border-radius: 8px;
@@ -463,11 +458,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .limits-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .limits-table .variant { display: block; font-size: 11px; color: var(--muted); }
 
-/* Sub-views */
+/* Sub-views (Windy, OpenSeaMap, Top Spots) */
 .view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .back-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer; margin-bottom: 12px; }
 .view-title { margin: 0 0 8px 0; font-size: 1.25rem; }
 #windyFrame { width: 100%; height: 500px; border: none; border-radius: 12px; background: #111; }
+#seaMap { width: 100%; height: 500px; border-radius: 12px; background: #111; border: 1px solid var(--border); z-index: 1; }
 
 .best-spot-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .best-spot-item {

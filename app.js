@@ -1,4 +1,5 @@
-const STORAGE_KEY = "gofish_v3_state";
+const STORAGE_KEY = "gofish_v5_state";
+const FORECAST_CACHE_PREFIX = "gofish_fc_";
 
 const DEFAULT_SETTINGS = {
   locationId: "kawana",
@@ -15,10 +16,13 @@ const DEFAULT_SETTINGS = {
 let state = loadState();
 let currentForecast = null;
 const apiCache = new Map();
+let seaMap = null;
+let seaMapMarker = null;
 
 const els = {
   dashboardView: document.getElementById("dashboardView"),
   windyView: document.getElementById("windyView"),
+  chartView: document.getElementById("chartView"),
   topSpotsView: document.getElementById("topSpotsView"),
   locationSelect: document.getElementById("locationSelect"),
   speciesSelect: document.getElementById("speciesSelect"),
@@ -34,6 +38,8 @@ const els = {
   windyBackBtn: document.getElementById("windyBackBtn"),
   windyViewTitle: document.getElementById("windyViewTitle"),
   windyFrame: document.getElementById("windyFrame"),
+  chartBackBtn: document.getElementById("chartBackBtn"),
+  chartViewTitle: document.getElementById("chartViewTitle"),
   topSpotsBackBtn: document.getElementById("topSpotsBackBtn"),
   topSpotsRefreshBtn: document.getElementById("topSpotsRefreshBtn"),
   topSpotsTitle: document.getElementById("topSpotsTitle"),
@@ -74,6 +80,9 @@ function getSpecies(id = state.speciesId) {
 
 // --- INITIALISATION ---
 function init() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
   populateLocations();
   populateSpecies();
   renderProfiles();
@@ -239,6 +248,9 @@ function wireEvents() {
   els.windyLinkRow.addEventListener("click", openWindyView);
   els.windyBackBtn.addEventListener("click", () => showView("dashboard"));
 
+  els.chartLinkRow.addEventListener("click", openChartView);
+  els.chartBackBtn.addEventListener("click", () => showView("dashboard"));
+
   els.topSpotsBtn.addEventListener("click", () => {
     showView("topSpots");
     scanTopSpots(false);
@@ -250,6 +262,7 @@ function wireEvents() {
 function showView(name) {
   els.dashboardView.hidden = name !== "dashboard";
   els.windyView.hidden = name !== "windy";
+  els.chartView.hidden = name !== "chart";
   els.topSpotsView.hidden = name !== "topSpots";
   window.scrollTo({ top: 0, behavior: "instant" });
 }
@@ -262,6 +275,127 @@ function openWindyView() {
     `&zoom=11&level=surface&overlay=wind&product=ecmwf&menu=&message=true&marker=true&calendar=now&pressure=true` +
     `&type=map&location=coordinates&detail=true&metricWind=kt&metricTemp=%C2%B0C`;
   showView("windy");
+}
+
+function openChartView() {
+  const loc = getLocation();
+  els.chartViewTitle.textContent = `Marine Chart (OpenSeaMap) — ${loc.name}`;
+  showView("chart");
+
+  if (typeof L === "undefined") return;
+
+  if (!seaMap) {
+    seaMap = L.map("seaMap").setView([loc.lat, loc.lon], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(seaMap);
+    L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; OpenSeaMap contributors"
+    }).addTo(seaMap);
+  } else {
+    seaMap.setView([loc.lat, loc.lon], 13);
+  }
+
+  if (seaMapMarker) seaMap.removeLayer(seaMapMarker);
+  seaMapMarker = L.marker([loc.lat, loc.lon])
+    .addTo(seaMap)
+    .bindPopup(`<strong>${loc.name}</strong><br>${loc.note}`)
+    .openPopup();
+
+  setTimeout(() => seaMap.invalidateSize(), 80);
+}
+
+// --- BEACH ASPECT AWARENESS ---
+function evaluateAspect(windDeg, loc) {
+  if (loc.aspect == null) {
+    return { kind: "open", label: "Open / 360°", bonus: 0, note: "Open water — seek island or point lee." };
+  }
+  const diff = Math.abs(((windDeg - loc.aspect + 540) % 360) - 180);
+  const shoreDir = degToCompass(loc.aspect);
+  if (diff >= 125) {
+    return {
+      kind: "offshore",
+      label: "Offshore / Sheltered",
+      bonus: 4,
+      note: `Offshore for this ${shoreDir}-facing beach — cleaner, flatter water.`
+    };
+  }
+  if (diff <= 55) {
+    return {
+      kind: "onshore",
+      label: "Onshore / Exposed",
+      bonus: -3,
+      note: `Onshore onto this ${shoreDir}-facing beach — builds chop & stirred water.`
+    };
+  }
+  return {
+    kind: "cross",
+    label: "Cross-shore",
+    bonus: 0,
+    note: `Cross-shore across this ${shoreDir}-facing beach.`
+  };
+}
+
+// --- LOCAL SOLUNAR CALCULATOR (ZERO API) ---
+function computeSolunar(dateStr, sunriseHour, sunsetHour) {
+  const dateObj = new Date(dateStr + "T12:00:00+10:00");
+  const knownNewMoonMs = Date.UTC(2000, 0, 6, 18, 14, 0);
+  const synodicMonth = 29.53058867;
+  const daysSince = (dateObj.getTime() - knownNewMoonMs) / 86400000;
+  const lunarAge = ((daysSince % synodicMonth) + synodicMonth) % synodicMonth;
+  const phaseFrac = lunarAge / synodicMonth;
+
+  const phases = [
+    { icon: "🌑", name: "New Moon" },
+    { icon: "🌒", name: "Waxing Crescent" },
+    { icon: "🌓", name: "First Quarter" },
+    { icon: "🌔", name: "Waxing Gibbous" },
+    { icon: "🌕", name: "Full Moon" },
+    { icon: "🌖", name: "Waning Gibbous" },
+    { icon: "🌗", name: "Last Quarter" },
+    { icon: "🌘", name: "Waning Crescent" }
+  ];
+  const phase = phases[Math.floor(((phaseFrac * 8) + 0.5) % 8)];
+
+  const major1 = (12 + lunarAge * (24 / synodicMonth)) % 24;
+  const major2 = (major1 + 12.42) % 24;
+  const minor1 = (major1 + 6.21) % 24;
+  const minor2 = (major1 + 18.63) % 24;
+
+  const makeWin = (type, centerHour, halfDur) => {
+    const start = (centerHour - halfDur + 24) % 24;
+    const end = (centerHour + halfDur) % 24;
+    const nearDawn = Math.abs(centerHour - sunriseHour) <= 1.25;
+    const nearDusk = Math.abs(centerHour - sunsetHour) <= 1.25;
+    const star = nearDawn || nearDusk;
+    return {
+      type,
+      startHour: start,
+      range: `${formatDecimalHour(start)} – ${formatDecimalHour(end)}`,
+      star,
+      note: nearDawn ? "⭐ near dawn" : nearDusk ? "⭐ near dusk" : ""
+    };
+  };
+
+  const windows = [
+    makeWin("Major", major1, 1.0),
+    makeWin("Major", major2, 1.0),
+    makeWin("Minor", minor1, 0.5),
+    makeWin("Minor", minor2, 0.5)
+  ].sort((a, b) => a.startHour - b.startHour);
+
+  return { phase, windows };
+}
+
+function formatDecimalHour(dec) {
+  const totalMins = Math.round(((dec % 24) + 24) % 24 * 60);
+  const h24 = Math.floor(totalMins / 60) % 24;
+  const mins = totalMins % 60;
+  const ampm = h24 >= 12 ? "pm" : "am";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(mins).padStart(2, "0")}${ampm}`;
 }
 
 // --- TARGET SPECIES ENGINE ---
@@ -282,29 +416,21 @@ function evaluateSpeciesForDay(species, day, loc) {
   const month = dateObj.getMonth() + 1;
 
   if (isClosedSeason(species, dateObj)) {
-    return {
-      tier: "CLOSED",
-      tagClass: "closed",
-      windowText: species.closedSeason.note,
-      fitScore: 0
-    };
+    return { tier: "CLOSED", tagClass: "closed", windowText: species.closedSeason.note, fitScore: 0 };
   }
 
   const habitatOk = species.habitats.includes(loc.type);
   const inSeason = species.peakMonths.includes(month);
-  const compass = degToCompass(day.dawnDir);
-  const isOffshore = compass === "W" || compass === "SW" || compass === "NW";
+  const aspectEval = evaluateAspect(day.dawnDir, loc);
 
   let fit = 0;
   if (habitatOk) fit += 40;
   fit += inSeason ? 25 : 10;
 
-  // Clarity / wind fit
-  if (species.windClarity === "clean") fit += isOffshore || day.dawnWind <= 10 ? 15 : 6;
+  if (species.windClarity === "clean") fit += aspectEval.kind === "offshore" || day.dawnWind <= 10 ? 15 : 6;
   else if (species.windClarity === "chop") fit += day.dawnWind >= 6 && day.dawnWind <= 18 ? 15 : 8;
   else fit += 12;
 
-  // Compute live bite window from day's modelled tides
   let windowText = `Dawn (${day.sunrise}) & Dusk (${day.sunset})`;
   const highs = day.tides.events.filter(e => e.type === "H" && e.hour >= 5 && e.hour <= 20);
   const lows = day.tides.events.filter(e => e.type === "L" && e.hour >= 5 && e.hour <= 20);
@@ -371,11 +497,11 @@ function renderSpeciesBriefing() {
   `;
 }
 
-// --- API FETCHING ---
+// --- API FETCHING WITH OFFLINE FALLBACK ---
 async function fetchLocationData(loc, forceRefresh = false) {
   const cached = apiCache.get(loc.id);
   if (!forceRefresh && cached && Date.now() - cached.ts < 15 * 60 * 1000) {
-    return cached.data;
+    return { days: cached.data, offline: false };
   }
 
   const weatherUrl =
@@ -389,18 +515,30 @@ async function fetchLocationData(loc, forceRefresh = false) {
     `&hourly=wave_height,wave_period,sea_level_height_msl` +
     `&timezone=Australia%2FBrisbane&forecast_days=7`;
 
-  const [wRes, mRes] = await Promise.all([
-    fetch(weatherUrl),
-    fetch(marineUrl).catch(() => null)
-  ]);
+  try {
+    const [wRes, mRes] = await Promise.all([
+      fetch(weatherUrl),
+      fetch(marineUrl).catch(() => null)
+    ]);
 
-  if (!wRes.ok) throw new Error("Weather API failed");
-  const weather = await wRes.json();
-  const marine = mRes && mRes.ok ? await mRes.json() : null;
+    if (!wRes.ok) throw new Error("Weather API failed");
+    const weather = await wRes.json();
+    const marine = mRes && mRes.ok ? await mRes.json() : null;
 
-  const parsed = parseDailyData(weather, marine);
-  apiCache.set(loc.id, { ts: Date.now(), data: parsed });
-  return parsed;
+    const parsed = parseDailyData(weather, marine);
+    apiCache.set(loc.id, { ts: Date.now(), data: parsed });
+    try {
+      localStorage.setItem(FORECAST_CACHE_PREFIX + loc.id, JSON.stringify({ ts: Date.now(), data: parsed }));
+    } catch {}
+    return { days: parsed, offline: false };
+  } catch (err) {
+    // Offline fallback from localStorage
+    try {
+      const saved = JSON.parse(localStorage.getItem(FORECAST_CACHE_PREFIX + loc.id));
+      if (saved && saved.data) return { days: saved.data, offline: true, ts: saved.ts };
+    } catch {}
+    throw err;
+  }
 }
 
 function parseDailyData(weather, marine) {
@@ -438,14 +576,17 @@ function parseDailyData(weather, marine) {
     const validPeriods = periods.slice(5, 19).filter(v => v != null);
     const avgPeriod = validPeriods.length ? avg(validPeriods) : null;
 
+    const sunriseHour = new Date(d.sunrise[dayIdx]).getHours();
+    const sunsetHour = new Date(d.sunset[dayIdx]).getHours();
+
     days.push({
       dateStr: d.time[dayIdx],
       minTemp: Math.round(d.temperature_2m_min[dayIdx]),
       maxTemp: Math.round(d.temperature_2m_max[dayIdx]),
       sunrise: formatClock(d.sunrise[dayIdx]),
       sunset: formatClock(d.sunset[dayIdx]),
-      sunriseHour: new Date(d.sunrise[dayIdx]).getHours(),
-      sunsetHour: new Date(d.sunset[dayIdx]).getHours(),
+      sunriseHour,
+      sunsetHour,
       dawnWind,
       pmWind,
       dawnDir,
@@ -457,7 +598,8 @@ function parseDailyData(weather, marine) {
       hasStorm,
       maxWave,
       avgPeriod,
-      tides: extractTides(seaLevels)
+      tides: extractTides(seaLevels),
+      solunar: computeSolunar(d.time[dayIdx], sunriseHour, sunsetHour)
     });
   }
   return days;
@@ -478,27 +620,32 @@ function extractTides(levels) {
 }
 
 // --- SCORING ENGINE ---
-function scoreDay(day) {
+function scoreDay(day, loc) {
   const riskFactor = 1 + (state.risk - 3) * 0.14;
   const boatMetres = BOAT_LENGTHS[state.boatIdx].metres;
+  const aspectEval = evaluateAspect(day.dawnDir, loc);
 
   const checks = [];
   let earned = 0;
   let possible = 0;
 
-  // 1. Wind (30 pts)
+  // 1. Wind + Beach Aspect Awareness (30 pts)
   const avgWind = (day.dawnWind + day.pmWind) / 2;
   const idealWind = 8 * riskFactor;
   const maxWind = 20 * riskFactor;
-  const windPts = Math.round(clamp((maxWind - avgWind) / (maxWind - idealWind), 0, 1) * 30);
+  let windPts = Math.round(clamp((maxWind - avgWind) / (maxWind - idealWind), 0, 1) * 30);
+
+  if (aspectEval.kind === "offshore") windPts = Math.min(30, windPts + aspectEval.bonus);
+  else if (aspectEval.kind === "onshore" && avgWind > 10) windPts = Math.max(0, windPts + aspectEval.bonus);
+
   earned += windPts;
   possible += 30;
   const compass = degToCompass(day.dawnDir);
   checks.push({
     icon: "💨",
-    label: "Wind",
+    label: "Wind & Aspect",
     pts: `${windPts}/30`,
-    text: `Dawn ${Math.round(day.dawnWind)}kt ${compass}, PM ${Math.round(day.pmWind)}kt (gusts ${Math.round(day.maxGust)}kt). ${windDirectionHint(compass)}`
+    text: `Dawn ${Math.round(day.dawnWind)}kt ${compass}, PM ${Math.round(day.pmWind)}kt (${aspectEval.label}). ${aspectEval.note}`
   });
 
   // 2. Wave & Swell Period (20 pts)
@@ -592,23 +739,28 @@ function scoreDay(day) {
     safeUntilGood = false;
   }
 
-  return { total, status, checks, chopWarning, gustLimit, safeUntilText, safeUntilGood };
+  return { total, status, checks, aspectEval, chopWarning, gustLimit, safeUntilText, safeUntilGood };
 }
 
 // --- RENDERING ---
 async function loadLocationForecast() {
   const loc = getLocation();
-  els.gaugeNote.textContent = `[${loc.type.toUpperCase()}] ${loc.note}`;
-  els.chartLinkRow.href = `https://app.wavveboating.com/map?lat=${loc.lat}&lng=${loc.lon}&zoom=13`;
+  const aspectTxt = loc.aspect != null ? ` · Faces ${degToCompass(loc.aspect)}` : "";
+  els.gaugeNote.textContent = `[${loc.type.toUpperCase()}${aspectTxt}] ${loc.note}`;
   renderSpeciesBriefing();
 
   els.loadStatus.textContent = `Fetching live conditions for ${loc.name}...`;
   els.cardsGrid.innerHTML = `<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>`;
 
   try {
-    currentForecast = await fetchLocationData(loc);
+    const result = await fetchLocationData(loc);
+    currentForecast = result.days;
     renderDashboard(currentForecast);
-    els.loadStatus.textContent = `Updated ${new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`;
+    if (result.offline) {
+      els.loadStatus.textContent = `Offline mode — showing saved forecast from ${new Date(result.ts).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`;
+    } else {
+      els.loadStatus.textContent = `Updated ${new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`;
+    }
   } catch {
     els.cardsGrid.innerHTML = `<div class="forecast-card NO-GO"><h3>Could not load forecast</h3><p class="muted">Check your internet connection and try again.</p></div>`;
     els.loadStatus.textContent = "";
@@ -620,7 +772,7 @@ function renderDashboard(days) {
   const sp = getSpecies();
   const scored = days.map(day => ({
     day,
-    res: scoreDay(day),
+    res: scoreDay(day, loc),
     spEval: evaluateSpeciesForDay(sp, day, loc)
   }));
   const bestScore = Math.max(...scored.map(s => s.res.total));
@@ -658,6 +810,12 @@ function renderDashboard(days) {
       </div>
     ` : "";
 
+    const solunarRows = day.solunar.windows.map(w => `
+      <div class="marker-line">
+        <strong>${w.type}:</strong> ${w.range} ${w.note ? `<span style="color:#fcd34d;">${w.note}</span>` : ""}
+      </div>
+    `).join("");
+
     html += `
       <div class="forecast-card ${res.status} ${idx === 0 ? "today-card" : ""} ${isBest ? "best" : ""}" id="dayCard-${idx}">
         ${isBest ? `<span class="best-badge">BEST DAY</span>` : ""}
@@ -669,7 +827,7 @@ function renderDashboard(days) {
         </div>
 
         <h3 class="day-heading">${dayLabel} <span class="heading-temp">${day.minTemp}° / ${day.maxTemp}°</span></h3>
-        <div class="meta-line">🌅 ${day.sunrise} · 🌇 ${day.sunset}</div>
+        <div class="meta-line">🌅 ${day.sunrise} · 🌇 ${day.sunset} · ${day.solunar.phase.icon}</div>
         <div class="meta-line">${tideStr}</div>
 
         ${speciesHTML}
@@ -695,6 +853,11 @@ function renderDashboard(days) {
             `).join("")}
           </div>
         </details>
+
+        <details class="card-toggle">
+          <summary>${day.solunar.phase.icon} Solunar bite times (${day.solunar.phase.name})</summary>
+          <div class="marker-lines">${solunarRows}</div>
+        </details>
       </div>
     `;
   });
@@ -713,10 +876,13 @@ function renderDashboard(days) {
       const idx = Number(btn.dataset.shareIdx);
       const { day, res, spEval } = scored[idx];
       const dayLabel = idx === 0 ? "Today" : formatDayName(day.dateStr);
-      const spLine = spEval ? `\nTarget: ${sp.name} (${spEval.tier} – ${spEval.windowText})` : "";
+      const spLine = spEval ? `
+Target: ${sp.name} (${spEval.tier} – ${spEval.windowText})` : "";
       const text =
-        `Go Fish – ${loc.name} (${dayLabel}): ${res.status} (${res.total}/100)${spLine}\n` +
-        `Wind: ${Math.round(day.dawnWind)}–${Math.round(day.pmWind)}kt (gusts ${Math.round(day.maxGust)}kt)\n` +
+        `Go Fish – ${loc.name} (${dayLabel}): ${res.status} (${res.total}/100)${spLine}
+` +
+        `Wind: ${Math.round(day.dawnWind)}–${Math.round(day.pmWind)}kt (${res.aspectEval.label})
+` +
         `${res.safeUntilText}`;
 
       if (navigator.share) {
@@ -749,7 +915,7 @@ function buildSparklineSVG(gusts, threshold) {
   `;
 }
 
-// --- TOP SPOTS SCANNER (SPECIES-AWARE) ---
+// --- TOP SPOTS SCANNER (SPECIES & ASPECT AWARE) ---
 async function scanTopSpots(forceRefresh) {
   const sp = getSpecies();
   els.topSpotsRefreshBtn.classList.add("spinning");
@@ -773,11 +939,11 @@ async function scanTopSpots(forceRefresh) {
   try {
     const results = await Promise.all(
       targets.map(async loc => {
-        const days = await fetchLocationData(loc, forceRefresh);
+        const { days } = await fetchLocationData(loc, forceRefresh);
         const next3 = days.slice(0, 3).map((d, i) => ({
           day: d,
           idx: i,
-          res: scoreDay(d),
+          res: scoreDay(d, loc),
           spEval: evaluateSpeciesForDay(sp, d, loc)
         }));
         next3.sort((a, b) => b.res.total - a.res.total);
@@ -795,7 +961,7 @@ async function scanTopSpots(forceRefresh) {
           <span class="best-spot-rank">${rank + 1}</span>
           <div class="best-spot-info">
             <div class="best-spot-name">${item.loc.name}</div>
-            <div class="best-spot-meta">Best: ${dayLabel}${spMeta} · Wind ${Math.round(item.best.day.dawnWind)}kt</div>
+            <div class="best-spot-meta">Best: ${dayLabel}${spMeta} · ${item.best.res.aspectEval.label} · ${Math.round(item.best.day.dawnWind)}kt</div>
           </div>
           <span class="status-pill ${item.best.res.status}">${item.best.res.total}</span>
         </button>
@@ -835,12 +1001,6 @@ function clamp(val, min, max) {
 function degToCompass(deg) {
   const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
   return dirs[Math.round(deg / 45) % 8];
-}
-function windDirectionHint(dir) {
-  if (dir === "W" || dir === "SW") return "Offshore — flattens east-facing beaches.";
-  if (dir === "N" || dir === "NE") return "Builds afternoon chop; seek southern lee.";
-  if (dir === "E" || dir === "SE") return "Onshore chop; north-facing beaches (Mooloolaba/Noosa) hold cleaner water.";
-  return "Watch exposed banks for chop.";
 }
 function formatClock(isoStr) {
   return new Date(isoStr).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();

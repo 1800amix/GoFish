@@ -5,8 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Go Fish">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
   <title>Go Fish – South East Queensland Forecast</title>
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <div class="main">
@@ -60,10 +67,10 @@
           <span class="nav-row-chev">›</span>
         </div>
 
-        <a class="nav-row" id="chartLinkRow" href="#" target="_blank" rel="noopener">
-          <span class="nav-row-label">⚓ Marine chart (Wavve)</span>
-          <span class="nav-row-chev">↗</span>
-        </a>
+        <div class="nav-row" id="chartLinkRow" role="button" tabindex="0">
+          <span class="nav-row-label">⚓ Marine chart (OpenSeaMap)</span>
+          <span class="nav-row-chev">›</span>
+        </div>
 
         <details class="settings-card" id="settingsToggle">
           <summary>
@@ -126,11 +133,11 @@
             <summary>How scoring &amp; species matching work</summary>
             <div class="guide-content">
               <p><strong>GO</strong> ≥ 70 · <strong>MAYBE</strong> 40–69 · <strong>NO-GO</strong> &lt; 40</p>
-              <p><strong>Wind (30 pts):</strong> Averages dawn and afternoon wind speed in knots. Gusts drive the "Safe until" banner and sparkline.</p>
+              <p><strong>Wind &amp; Beach Aspect (30 pts):</strong> Averages dawn and afternoon wind speed in knots, then compares wind direction against the direction the beach faces (offshore bonus / onshore penalty).</p>
               <p><strong>Wave &amp; Period (20 pts):</strong> Comfort ceiling is 15% of boat length; turn-back limit is 30%. Short wave periods (&lt; 7s) add a steep-chop penalty.</p>
               <p><strong>Tide (30 pts):</strong> Up to 21 pts for a tide turn near dawn or dusk, plus up to 9 pts for stronger tidal run.</p>
               <p><strong>Pressure (10 pts) &amp; Rain (10 pts):</strong> Rewards falling pre-frontal pressure and dry dawn/dusk windows.</p>
-              <p><strong>Target Species Overlay:</strong> Evaluates habitat fit, QLD seasonality/closures, water clarity (wind direction), and computes your exact daily bite window from that day's modelled tides—without overriding boat safety.</p>
+              <p><strong>Solunar &amp; Target Species:</strong> Computes local major/minor moon windows offline and overlays habitat fit, seasonality/closures, and live tide windows without overriding boat safety.</p>
             </div>
           </details>
 
@@ -162,6 +169,14 @@
       <iframe id="windyFrame" title="Windy live marine map" loading="lazy"></iframe>
     </div>
 
+    <!-- OPENSEAMAP FULL-SCREEN VIEW -->
+    <div id="chartView" hidden>
+      <button type="button" class="back-btn" id="chartBackBtn">← Back to forecast</button>
+      <h2 id="chartViewTitle" class="view-title">Marine Chart (OpenSeaMap)</h2>
+      <p class="muted" style="margin-top:0;">Shows navigation beacons, buoys, lights, and channels via OpenSeaMap. Not for primary navigation—always verify against official MSQ charts.</p>
+      <div id="seaMap"></div>
+    </div>
+
     <!-- TOP SPOTS VIEW -->
     <div id="topSpotsView" hidden>
       <div class="view-header">
@@ -174,11 +189,12 @@
     </div>
 
     <footer class="app-footer">
-      Data via Open-Meteo Weather &amp; Marine APIs (modelled tides ~8 km resolution — not an official port tide table). Always check BOM marine warnings before crossing bars or heading offshore.
+      Data via Open-Meteo Weather &amp; Marine APIs (modelled tides ~8 km resolution — not an official port tide table) &amp; OpenSeaMap. Always check BOM marine warnings before crossing bars or heading offshore.
     </footer>
   </div>
 
-  <script src="data.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="data.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
