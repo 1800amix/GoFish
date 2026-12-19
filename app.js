@@ -1,8 +1,9 @@
-const STORAGE_KEY = "baygonogo_v1_state";
+const STORAGE_KEY = "baygonogo_v2_state";
 
 const DEFAULT_SETTINGS = {
-  locationId: "wellington",
-  pinned: ["wellington", "peel", "kawana"],
+  locationId: "kawana",
+  speciesId: "all",
+  pinned: ["wellington", "peel", "kawana", "noosamain"],
   boatIdx: 2, // 4.5m
   risk: 3,
   sheltered: false,
@@ -15,12 +16,13 @@ let state = loadState();
 let currentForecast = null;
 const apiCache = new Map();
 
-// DOM references
 const els = {
   dashboardView: document.getElementById("dashboardView"),
   windyView: document.getElementById("windyView"),
   topSpotsView: document.getElementById("topSpotsView"),
   locationSelect: document.getElementById("locationSelect"),
+  speciesSelect: document.getElementById("speciesSelect"),
+  speciesBriefing: document.getElementById("speciesBriefing"),
   pinBtn: document.getElementById("pinLocationBtn"),
   topSpotsBtn: document.getElementById("topSpotsBtn"),
   profileBar: document.getElementById("profileBar"),
@@ -34,6 +36,7 @@ const els = {
   windyFrame: document.getElementById("windyFrame"),
   topSpotsBackBtn: document.getElementById("topSpotsBackBtn"),
   topSpotsRefreshBtn: document.getElementById("topSpotsRefreshBtn"),
+  topSpotsTitle: document.getElementById("topSpotsTitle"),
   topSpotsList: document.getElementById("topSpotsList"),
   topSpotsStatus: document.getElementById("topSpotsStatus"),
   rainPrefToggle: document.getElementById("rainPrefToggle"),
@@ -65,9 +68,14 @@ function getLocation(id = state.locationId) {
   return LOCATIONS.find(l => l.id === id) || LOCATIONS[0];
 }
 
+function getSpecies(id = state.speciesId) {
+  return TARGET_SPECIES.find(s => s.id === id) || TARGET_SPECIES[0];
+}
+
 // --- INITIALISATION ---
 function init() {
   populateLocations();
+  populateSpecies();
   renderProfiles();
   renderLimitsTable();
   syncSettingsUI();
@@ -79,7 +87,6 @@ function populateLocations() {
   const select = els.locationSelect;
   select.innerHTML = "";
 
-  // Pinned group first
   const pinnedLocs = state.pinned.map(id => LOCATIONS.find(l => l.id === id)).filter(Boolean);
   if (pinnedLocs.length) {
     const og = document.createElement("optgroup");
@@ -93,7 +100,6 @@ function populateLocations() {
     select.appendChild(og);
   }
 
-  // Regional groups
   const groups = [...new Set(LOCATIONS.map(l => l.group))];
   groups.forEach(groupName => {
     const og = document.createElement("optgroup");
@@ -109,6 +115,13 @@ function populateLocations() {
 
   select.value = state.locationId;
   updatePinButton();
+}
+
+function populateSpecies() {
+  els.speciesSelect.innerHTML = TARGET_SPECIES.map(sp =>
+    `<option value="${sp.id}">${sp.icon} Target: ${sp.name}</option>`
+  ).join("");
+  els.speciesSelect.value = state.speciesId;
 }
 
 function updatePinButton() {
@@ -170,6 +183,13 @@ function wireEvents() {
     loadLocationForecast();
   });
 
+  els.speciesSelect.addEventListener("change", () => {
+    state.speciesId = els.speciesSelect.value;
+    saveState();
+    renderSpeciesBriefing();
+    if (currentForecast) renderDashboard(currentForecast);
+  });
+
   els.pinBtn.addEventListener("click", () => {
     const idx = state.pinned.indexOf(state.locationId);
     if (idx >= 0) state.pinned.splice(idx, 1);
@@ -199,8 +219,7 @@ function wireEvents() {
   els.riskSlider.addEventListener("input", onSettingChange);
   els.boatSlider.addEventListener("input", () => {
     state.boatIdx = Number(els.boatSlider.value);
-    if (state.boatIdx === 0) state.surf = true;
-    else state.surf = false;
+    state.surf = state.boatIdx === 0;
     saveState();
     syncSettingsUI();
     renderProfiles();
@@ -217,11 +236,9 @@ function wireEvents() {
     if (currentForecast) renderDashboard(currentForecast);
   });
 
-  // Windy View
   els.windyLinkRow.addEventListener("click", openWindyView);
   els.windyBackBtn.addEventListener("click", () => showView("dashboard"));
 
-  // Top Spots View
   els.topSpotsBtn.addEventListener("click", () => {
     showView("topSpots");
     scanTopSpots(false);
@@ -242,15 +259,121 @@ function openWindyView() {
   els.windyViewTitle.textContent = `Live Wind Map — ${loc.name}`;
   els.windyFrame.src =
     `https://embed.windy.com/embed2.html?lat=${loc.lat}&lon=${loc.lon}&detailLat=${loc.lat}&detailLon=${loc.lon}` +
-    `&zoom=10&level=surface&overlay=wind&product=ecmwf&menu=&message=true&marker=true&calendar=now&pressure=true` +
+    `&zoom=11&level=surface&overlay=wind&product=ecmwf&menu=&message=true&marker=true&calendar=now&pressure=true` +
     `&type=map&location=coordinates&detail=true&metricWind=kt&metricTemp=%C2%B0C`;
   showView("windy");
 }
 
+// --- TARGET SPECIES ENGINE ---
+function isClosedSeason(species, dateObj) {
+  if (!species.closedSeason) return false;
+  const { startMonth, startDay, endMonth, endDay } = species.closedSeason;
+  const m = dateObj.getMonth() + 1;
+  const d = dateObj.getDate();
+  const afterStart = m > startMonth || (m === startMonth && d >= startDay);
+  const beforeEnd = m < endMonth || (m === endMonth && d <= endDay);
+  return afterStart && beforeEnd;
+}
+
+function evaluateSpeciesForDay(species, day, loc) {
+  if (!species || species.id === "all") return null;
+
+  const dateObj = new Date(day.dateStr + "T00:00:00");
+  const month = dateObj.getMonth() + 1;
+
+  if (isClosedSeason(species, dateObj)) {
+    return {
+      tier: "CLOSED",
+      tagClass: "closed",
+      windowText: species.closedSeason.note,
+      fitScore: 0
+    };
+  }
+
+  const habitatOk = species.habitats.includes(loc.type);
+  const inSeason = species.peakMonths.includes(month);
+  const compass = degToCompass(day.dawnDir);
+  const isOffshore = compass === "W" || compass === "SW" || compass === "NW";
+
+  let fit = 0;
+  if (habitatOk) fit += 40;
+  fit += inSeason ? 25 : 10;
+
+  // Clarity / wind fit
+  if (species.windClarity === "clean") fit += isOffshore || day.dawnWind <= 10 ? 15 : 6;
+  else if (species.windClarity === "chop") fit += day.dawnWind >= 6 && day.dawnWind <= 18 ? 15 : 8;
+  else fit += 12;
+
+  // Compute live bite window from day's modelled tides
+  let windowText = `Dawn (${day.sunrise}) & Dusk (${day.sunset})`;
+  const highs = day.tides.events.filter(e => e.type === "H" && e.hour >= 5 && e.hour <= 20);
+  const lows = day.tides.events.filter(e => e.type === "L" && e.hour >= 5 && e.hour <= 20);
+
+  if (species.tidePref === "runin" && highs.length) {
+    const h = highs[0].hour;
+    windowText = `Run-in: ${formatHour(Math.max(4, h - 3))}–${formatHour(h)}`;
+    fit += 20;
+  } else if (species.tidePref === "runout" && lows.length) {
+    const l = lows[0].hour;
+    windowText = `Run-out: ${formatHour(Math.max(4, l - 3))}–${formatHour(l)}`;
+    fit += 20;
+  } else if (species.tidePref === "highSlack" && highs.length) {
+    const h = highs[0].hour;
+    windowText = `High slack: ${formatHour(Math.max(4, h - 1))}–${formatHour(Math.min(22, h + 1))}`;
+    fit += 20;
+  } else if (species.tidePref === "dawnDusk") {
+    fit += 18;
+  } else {
+    fit += 12;
+  }
+
+  if (!habitatOk) {
+    return {
+      tier: "HABITAT MISMATCH",
+      tagClass: "warn",
+      windowText: `Prefers ${species.habitats.join(" / ")} spots (this is a ${loc.type} spot).`,
+      fitScore: 20
+    };
+  }
+
+  const tier = fit >= 82 ? "PRIME" : fit >= 65 ? "GOOD" : "FAIR";
+  const tagClass = fit >= 82 ? "prime" : fit >= 65 ? "good" : "warn";
+  return { tier, tagClass, windowText, fitScore: fit };
+}
+
+function renderSpeciesBriefing() {
+  const sp = getSpecies();
+  const loc = getLocation();
+  if (sp.id === "all") {
+    els.speciesBriefing.hidden = true;
+    return;
+  }
+
+  const today = new Date();
+  const closed = isClosedSeason(sp, today);
+  const inSeason = sp.peakMonths.includes(today.getMonth() + 1);
+  const habitatOk = sp.habitats.includes(loc.type);
+
+  let badgeText = inSeason ? "In Season" : "Shoulder Season";
+  let badgeClass = inSeason ? "prime" : "warn";
+  if (closed) { badgeText = "Closed Season"; badgeClass = "closed"; }
+  else if (!habitatOk) { badgeText = `Not a ${loc.type} target`; badgeClass = "warn"; }
+
+  els.speciesBriefing.hidden = false;
+  els.speciesBriefing.innerHTML = `
+    <div class="species-briefing-head">
+      <span class="species-briefing-title">${sp.icon} ${sp.name} Tactics</span>
+      <span class="species-tag ${badgeClass}">${badgeText}</span>
+    </div>
+    <p><strong>Where:</strong> ${sp.structure}</p>
+    <p><strong>Bait / Lures:</strong> ${sp.baitLure}</p>
+    <p><strong>QLD Rules:</strong> ${sp.legal}</p>
+  `;
+}
+
 // --- API FETCHING ---
 async function fetchLocationData(loc, forceRefresh = false) {
-  const cacheKey = loc.id;
-  const cached = apiCache.get(cacheKey);
+  const cached = apiCache.get(loc.id);
   if (!forceRefresh && cached && Date.now() - cached.ts < 15 * 60 * 1000) {
     return cached.data;
   }
@@ -276,7 +399,7 @@ async function fetchLocationData(loc, forceRefresh = false) {
   const marine = mRes && mRes.ok ? await mRes.json() : null;
 
   const parsed = parseDailyData(weather, marine);
-  apiCache.set(cacheKey, { ts: Date.now(), data: parsed });
+  apiCache.set(loc.id, { ts: Date.now(), data: parsed });
   return parsed;
 }
 
@@ -301,7 +424,6 @@ function parseDailyData(weather, marine) {
     const periods = mh && mh.wave_period ? mh.wave_period.slice(start, end) : [];
     const seaLevels = mh && mh.sea_level_height_msl ? mh.sea_level_height_msl.slice(start, end) : [];
 
-    // Dawn (5–8am) and Afternoon/Dusk (3–6pm) averages
     const dawnWind = avg(winds.slice(5, 9));
     const pmWind = avg(winds.slice(15, 19));
     const dawnDir = dirs[6] ?? 0;
@@ -315,8 +437,6 @@ function parseDailyData(weather, marine) {
     const maxWave = validWaves.length ? Math.max(...validWaves) : null;
     const validPeriods = periods.slice(5, 19).filter(v => v != null);
     const avgPeriod = validPeriods.length ? avg(validPeriods) : null;
-
-    const tides = extractTides(seaLevels);
 
     days.push({
       dateStr: d.time[dayIdx],
@@ -337,7 +457,7 @@ function parseDailyData(weather, marine) {
       hasStorm,
       maxWave,
       avgPeriod,
-      tides
+      tides: extractTides(seaLevels)
     });
   }
   return days;
@@ -354,13 +474,12 @@ function extractTides(levels) {
     if (curr >= prev && curr > next) events.push({ type: "H", hour: i, val: curr });
     else if (curr <= prev && curr < next) events.push({ type: "L", hour: i, val: curr });
   }
-  const range = Math.max(...valid) - Math.min(...valid);
-  return { events, range };
+  return { events, range: Math.max(...valid) - Math.min(...valid) };
 }
 
 // --- SCORING ENGINE ---
 function scoreDay(day) {
-  const riskFactor = 1 + (state.risk - 3) * 0.14; // 0.72 to 1.28
+  const riskFactor = 1 + (state.risk - 3) * 0.14;
   const boatMetres = BOAT_LENGTHS[state.boatIdx].metres;
 
   const checks = [];
@@ -391,7 +510,6 @@ function scoreDay(day) {
       const limit = boatMetres * 0.30 * riskFactor;
       wavePts = Math.round(clamp((limit - day.maxWave) / (limit - comfort), 0, 1) * 20);
     } else {
-      // Shore/surf comfort scoring only
       wavePts = Math.round(clamp((2.5 * riskFactor - day.maxWave) / (1.8 * riskFactor), 0, 1) * 20);
     }
 
@@ -457,19 +575,11 @@ function scoreDay(day) {
     text: day.totalRain < 0.3 ? "Dry conditions." : `${day.totalRain.toFixed(1)}mm expected today.`
   });
 
-  // Normalise to 100
   let total = possible > 0 ? Math.round((earned / possible) * 100) : 0;
-
-  // Safety caps
-  let statusCap = null;
-  if (day.hasStorm && total > 65) {
-    total = Math.min(total, 65);
-    statusCap = "Capped due to afternoon storm risk";
-  }
+  if (day.hasStorm && total > 65) total = 65;
 
   const status = total >= 70 ? "GO" : total >= 40 ? "MAYBE" : "NO-GO";
 
-  // Safe-until gust analysis
   const gustLimit = Math.round(18 * riskFactor);
   const roughIdx = day.gustsDaytime.findIndex(g => g >= gustLimit);
   let safeUntilText = "Comfortable wind gusts all day.";
@@ -482,14 +592,16 @@ function scoreDay(day) {
     safeUntilGood = false;
   }
 
-  return { total, status, checks, chopWarning, statusCap, gustLimit, safeUntilText, safeUntilGood };
+  return { total, status, checks, chopWarning, gustLimit, safeUntilText, safeUntilGood };
 }
 
 // --- RENDERING ---
 async function loadLocationForecast() {
   const loc = getLocation();
-  els.gaugeNote.textContent = loc.note;
+  els.gaugeNote.textContent = `[${loc.type.toUpperCase()}] ${loc.note}`;
   els.chartLinkRow.href = `https://app.wavveboating.com/map?lat=${loc.lat}&lng=${loc.lon}&zoom=13`;
+  renderSpeciesBriefing();
+
   els.loadStatus.textContent = `Fetching live conditions for ${loc.name}...`;
   els.cardsGrid.innerHTML = `<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>`;
 
@@ -497,7 +609,7 @@ async function loadLocationForecast() {
     currentForecast = await fetchLocationData(loc);
     renderDashboard(currentForecast);
     els.loadStatus.textContent = `Updated ${new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`;
-  } catch (err) {
+  } catch {
     els.cardsGrid.innerHTML = `<div class="forecast-card NO-GO"><h3>Could not load forecast</h3><p class="muted">Check your internet connection and try again.</p></div>`;
     els.loadStatus.textContent = "";
   }
@@ -505,10 +617,14 @@ async function loadLocationForecast() {
 
 function renderDashboard(days) {
   const loc = getLocation();
-  const scored = days.map(day => ({ day, res: scoreDay(day) }));
+  const sp = getSpecies();
+  const scored = days.map(day => ({
+    day,
+    res: scoreDay(day),
+    spEval: evaluateSpeciesForDay(sp, day, loc)
+  }));
   const bestScore = Math.max(...scored.map(s => s.res.total));
 
-  // 1. Week Overview Card
   const weekChipsHTML = scored.map((item, i) => {
     const label = i === 0 ? "Today" : formatDayShort(item.day.dateStr);
     return `
@@ -525,15 +641,22 @@ function renderDashboard(days) {
     </div>
   `;
 
-  // 2. Daily Cards
-  scored.forEach(({ day, res }, idx) => {
+  scored.forEach(({ day, res, spEval }, idx) => {
     const isBest = res.total === bestScore && res.total >= 70;
     const dayLabel = idx === 0 ? "Today" : formatDayName(day.dateStr);
     const tideStr = day.tides.events.length
       ? "⚓ " + day.tides.events.map(e => `${e.type} ${formatHour(e.hour)}`).join(" · ")
       : "⚓ Tide data unavailable for this spot";
 
-    const sparkSvg = buildSparklineSVG(day.gustsDaytime, res.gustLimit);
+    const speciesHTML = spEval ? `
+      <div class="species-card-box">
+        <div class="species-card-top">
+          <span class="species-card-name">${sp.icon} ${sp.name}</span>
+          <span class="species-tag ${spEval.tagClass}">${spEval.tier}</span>
+        </div>
+        <div class="species-card-window">${spEval.windowText}</div>
+      </div>
+    ` : "";
 
     html += `
       <div class="forecast-card ${res.status} ${idx === 0 ? "today-card" : ""} ${isBest ? "best" : ""}" id="dayCard-${idx}">
@@ -549,6 +672,7 @@ function renderDashboard(days) {
         <div class="meta-line">🌅 ${day.sunrise} · 🌇 ${day.sunset}</div>
         <div class="meta-line">${tideStr}</div>
 
+        ${speciesHTML}
         ${day.hasStorm ? `<div class="flag-banner flag-storm">⚡ Storm risk forecast today</div>` : ""}
         ${res.chopWarning ? `<div class="flag-banner flag-warn">🌊 Short-period steep chop (${day.avgPeriod.toFixed(1)}s)</div>` : ""}
 
@@ -556,7 +680,7 @@ function renderDashboard(days) {
           <div class="spark-label">
             <span>${res.safeUntilGood ? "✅" : "🕒"} ${res.safeUntilText}</span>
           </div>
-          ${sparkSvg}
+          ${buildSparklineSVG(day.gustsDaytime, res.gustLimit)}
         </div>
 
         <details class="card-toggle">
@@ -577,7 +701,6 @@ function renderDashboard(days) {
 
   els.cardsGrid.innerHTML = html;
 
-  // Wire week chip jump-to-card
   els.cardsGrid.querySelectorAll("[data-jump]").forEach(btn => {
     btn.addEventListener("click", () => {
       const target = document.getElementById(`dayCard-${btn.dataset.jump}`);
@@ -585,14 +708,14 @@ function renderDashboard(days) {
     });
   });
 
-  // Wire tap-to-share
   els.cardsGrid.querySelectorAll("[data-share-idx]").forEach(btn => {
     btn.addEventListener("click", async () => {
       const idx = Number(btn.dataset.shareIdx);
-      const { day, res } = scored[idx];
+      const { day, res, spEval } = scored[idx];
       const dayLabel = idx === 0 ? "Today" : formatDayName(day.dateStr);
+      const spLine = spEval ? `\nTarget: ${sp.name} (${spEval.tier} – ${spEval.windowText})` : "";
       const text =
-        `BayGoNoGo – ${loc.name} (${dayLabel}): ${res.status} (${res.total}/100)\n` +
+        `BayGoNoGo – ${loc.name} (${dayLabel}): ${res.status} (${res.total}/100)${spLine}\n` +
         `Wind: ${Math.round(day.dawnWind)}–${Math.round(day.pmWind)}kt (gusts ${Math.round(day.maxGust)}kt)\n` +
         `${res.safeUntilText}`;
 
@@ -626,21 +749,39 @@ function buildSparklineSVG(gusts, threshold) {
   `;
 }
 
-// --- TOP SPOTS SCANNER ---
+// --- TOP SPOTS SCANNER (SPECIES-AWARE) ---
 async function scanTopSpots(forceRefresh) {
+  const sp = getSpecies();
   els.topSpotsRefreshBtn.classList.add("spinning");
-  els.topSpotsStatus.textContent = "Scanning spots for the best next-3-day window...";
+  els.topSpotsTitle.textContent = sp.id === "all"
+    ? "Best Spots (Next 3 Days)"
+    : `Best ${sp.name} Spots (Next 3 Days)`;
+  els.topSpotsStatus.textContent = "Scanning matching spots for the best 3-day window...";
   els.topSpotsList.innerHTML = "";
 
-  // Scan pinned spots + key regional highlights (up to 10 spots to keep API fast)
-  const scanIds = [...new Set([...state.pinned, "wellington", "peel", "tangalooma", "mud", "harryatkinson", "bongaree", "kawana", "noosa"])].slice(0, 10);
-  const targets = scanIds.map(id => LOCATIONS.find(l => l.id === id)).filter(Boolean);
+  // Filter candidates by target species habitat if one is selected
+  let pool = LOCATIONS;
+  if (sp.id !== "all") {
+    pool = LOCATIONS.filter(l => sp.habitats.includes(l.type));
+  }
+
+  // Prioritise pinned spots first, then representative regional spread (cap at 10 for fast API calls)
+  const pinnedMatching = pool.filter(l => state.pinned.includes(l.id));
+  const others = pool.filter(l => !state.pinned.includes(l.id));
+  const step = Math.max(1, Math.floor(others.length / Math.max(1, 10 - pinnedMatching.length)));
+  const sampled = others.filter((_, i) => i % step === 0);
+  const targets = [...pinnedMatching, ...sampled].slice(0, 10);
 
   try {
     const results = await Promise.all(
       targets.map(async loc => {
         const days = await fetchLocationData(loc, forceRefresh);
-        const next3 = days.slice(0, 3).map((d, i) => ({ day: d, idx: i, res: scoreDay(d) }));
+        const next3 = days.slice(0, 3).map((d, i) => ({
+          day: d,
+          idx: i,
+          res: scoreDay(d),
+          spEval: evaluateSpeciesForDay(sp, d, loc)
+        }));
         next3.sort((a, b) => b.res.total - a.res.total);
         return { loc, best: next3[0] };
       })
@@ -650,12 +791,13 @@ async function scanTopSpots(forceRefresh) {
 
     els.topSpotsList.innerHTML = results.map((item, rank) => {
       const dayLabel = item.best.idx === 0 ? "Today" : formatDayName(item.best.day.dateStr);
+      const spMeta = item.best.spEval ? ` · ${item.best.spEval.tier}` : "";
       return `
         <button type="button" class="best-spot-item" data-pick="${item.loc.id}">
           <span class="best-spot-rank">${rank + 1}</span>
           <div class="best-spot-info">
             <div class="best-spot-name">${item.loc.name}</div>
-            <div class="best-spot-meta">Best: ${dayLabel} · Wind ${Math.round(item.best.day.dawnWind)}kt · Gusts ${Math.round(item.best.day.maxGust)}kt</div>
+            <div class="best-spot-meta">Best: ${dayLabel}${spMeta} · Wind ${Math.round(item.best.day.dawnWind)}kt</div>
           </div>
           <span class="status-pill ${item.best.res.status}">${item.best.res.total}</span>
         </button>
@@ -686,42 +828,34 @@ function avg(arr) {
   const valid = arr.filter(v => v != null);
   return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : 0;
 }
-
 function sum(arr) {
   return arr.filter(v => v != null).reduce((a, b) => a + b, 0);
 }
-
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
-
 function degToCompass(deg) {
   const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
   return dirs[Math.round(deg / 45) % 8];
 }
-
 function windDirectionHint(dir) {
-  if (dir === "W" || dir === "SW") return "Offshore — flattens east-facing shores.";
-  if (dir === "N" || dir === "NE") return "Builds afternoon bay chop; seek southern lee.";
-  if (dir === "E" || dir === "SE") return "Onshore chop; tuck behind western island/point lee.";
+  if (dir === "W" || dir === "SW") return "Offshore — flattens east-facing beaches.";
+  if (dir === "N" || dir === "NE") return "Builds afternoon chop; seek southern lee.";
+  if (dir === "E" || dir === "SE") return "Onshore chop; north-facing beaches (Mooloolaba/Noosa) hold cleaner water.";
   return "Watch exposed banks for chop.";
 }
-
 function formatClock(isoStr) {
   return new Date(isoStr).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
 }
-
 function formatHour(h) {
   if (h === 0) return "12am";
   if (h < 12) return `${h}am`;
   if (h === 12) return "12pm";
   return `${h - 12}pm`;
 }
-
 function formatDayName(dateStr) {
   return new Date(dateStr + "T00:00:00").toLocaleDateString("en-AU", { weekday: "long" });
 }
-
 function formatDayShort(dateStr) {
   return new Date(dateStr + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short" });
 }

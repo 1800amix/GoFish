@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d1117">
   <meta name="color-scheme" content="dark">
-  <title>BayGoNoGo – Moreton Bay &amp; SEQ Fishing Forecast</title>
+  <title>BayGoNoGo – Moreton Bay &amp; Sunshine Coast Forecast</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="main">
     <header class="app-header">
       <h1>BayGoNoGo</h1>
-      <p class="subtitle">Moreton Bay &amp; South East Queensland</p>
+      <p class="subtitle">Moreton Bay &amp; Brisbane North to Noosa</p>
     </header>
 
     <!-- DASHBOARD VIEW -->
@@ -33,8 +33,16 @@
           </button>
         </div>
 
+        <!-- TARGET SPECIES SELECTOR -->
+        <div class="species-row">
+          <select id="speciesSelect" aria-label="Select target fish species"></select>
+        </div>
+
         <div class="profile-bar" id="profileBar" role="group" aria-label="Quick fishing profiles"></div>
         <div class="gauge-note" id="gaugeNote"></div>
+
+        <!-- ACTIVE SPECIES BRIEFING CARD -->
+        <div id="speciesBriefing" class="species-briefing" hidden></div>
       </div>
 
       <div class="swipe-hint">Swipe cards for the 7-day forecast →</div>
@@ -115,15 +123,14 @@
           <div class="section-heading">Guides &amp; Reference</div>
 
           <details class="guide-toggle">
-            <summary>How scoring works</summary>
+            <summary>How scoring &amp; species matching work</summary>
             <div class="guide-content">
               <p><strong>GO</strong> ≥ 70 · <strong>MAYBE</strong> 40–69 · <strong>NO-GO</strong> &lt; 40</p>
-              <p><strong>Wind (30 pts):</strong> Averages dawn and afternoon wind speed in knots. Gusts aren't deducted directly but drive the "Safe until" banner and sparkline.</p>
-              <p><strong>Wave &amp; Period (20 pts):</strong> Comfort ceiling is 15% of boat length; turn-back limit is 30% (e.g., 4.5m boat = 0.7m comfort / 1.35m limit). Short wave periods (&lt; 7s) add a steep-chop penalty.</p>
-              <p><strong>Tide (30 pts):</strong> Up to 21 pts for a tide turn near dawn or dusk, plus up to 9 pts for stronger tidal run (range).</p>
-              <p><strong>Pressure (10 pts):</strong> Falling pre-frontal pressure scores highest, stable next, rising lower.</p>
-              <p><strong>Rain (10 pts):</strong> Dry scores best by default; toggle "Light rain helps bite" to reward light drizzle.</p>
-              <p class="muted">If an API metric is unavailable (e.g., swell inside a river), it is excluded from both the score and denominator.</p>
+              <p><strong>Wind (30 pts):</strong> Averages dawn and afternoon wind speed in knots. Gusts drive the "Safe until" banner and sparkline.</p>
+              <p><strong>Wave &amp; Period (20 pts):</strong> Comfort ceiling is 15% of boat length; turn-back limit is 30%. Short wave periods (&lt; 7s) add a steep-chop penalty.</p>
+              <p><strong>Tide (30 pts):</strong> Up to 21 pts for a tide turn near dawn or dusk, plus up to 9 pts for stronger tidal run.</p>
+              <p><strong>Pressure (10 pts) &amp; Rain (10 pts):</strong> Rewards falling pre-frontal pressure and dry dawn/dusk windows.</p>
+              <p><strong>Target Species Overlay:</strong> Evaluates habitat fit, QLD seasonality/closures, water clarity (wind direction), and computes your exact daily bite window from that day's modelled tides—without overriding boat safety.</p>
             </div>
           </details>
 
@@ -161,7 +168,7 @@
         <button type="button" class="back-btn" id="topSpotsBackBtn">← Back to forecast</button>
         <button type="button" class="icon-action-btn" id="topSpotsRefreshBtn" aria-label="Refresh scan" title="Refresh scan">↻</button>
       </div>
-      <h2 class="view-title">Best Spots (Next 3 Days)</h2>
+      <h2 id="topSpotsTitle" class="view-title">Best Spots (Next 3 Days)</h2>
       <p class="muted" id="topSpotsStatus">Tap any spot to load its full 7-day forecast.</p>
       <div id="topSpotsList" class="best-spot-list"></div>
     </div>

@@ -29,38 +29,198 @@ const PROFILES = [
   }
 ];
 
+// Target species intelligence model
+const TARGET_SPECIES = [
+  {
+    id: "all",
+    name: "All Species (General Forecast)",
+    icon: "🎣"
+  },
+  {
+    id: "whiting",
+    name: "Sand Whiting",
+    icon: "🐟",
+    habitats: ["surf", "bay", "estuary"],
+    peakMonths: [9, 10, 11, 12, 1, 2, 3],
+    tidePref: "runin",
+    windClarity: "clean",
+    structure: "Shallow beach gutters, sandbanks, yabby beds & draining flats.",
+    baitLure: "Live beach worms, bloodworms, pipis, yabbies; surface poppers in shallow flats.",
+    legal: "Min 23cm · Bag limit 30 (combined)"
+  },
+  {
+    id: "dart",
+    name: "Dart",
+    icon: "⚡",
+    habitats: ["surf"],
+    peakMonths: [10, 11, 12, 1, 2, 3, 4],
+    tidePref: "runin",
+    windClarity: "chop",
+    structure: "Open surf gutters, broken whitewater & sandbank edges.",
+    baitLure: "Pipis, beach worms, peeled prawns; 10–25g metal slugs cast into whitewater.",
+    legal: "Min 30cm · Bag limit 30"
+  },
+  {
+    id: "flathead",
+    name: "Dusky Flathead",
+    icon: "🦎",
+    habitats: ["surf", "bay", "estuary"],
+    peakMonths: [8, 9, 10, 11, 12, 1, 2, 3, 4],
+    tidePref: "runout",
+    windClarity: "any",
+    structure: "Creek mouths, gutter exits, sandbank drop-offs & weed-edge pockets.",
+    baitLure: "3–4\" paddle-tail soft plastics, vibes, whitebait or pilchard strips.",
+    legal: "Slot 40–75cm (release >75cm) · Bag limit 5"
+  },
+  {
+    id: "bream",
+    name: "Bream",
+    icon: "🪙",
+    habitats: ["surf", "bay", "estuary", "reef"],
+    peakMonths: [5, 6, 7, 8, 9],
+    tidePref: "highSlack",
+    windClarity: "any",
+    structure: "Headland washes, rock walls, jetties, coffee rock & deep surf holes.",
+    baitLure: "Mullet strips, prawns, chicken gut; small grub soft plastics & crankbaits.",
+    legal: "Min 25cm · Bag limit 30 (combined w/ tarwhine)"
+  },
+  {
+    id: "tailor",
+    name: "Tailor",
+    icon: "🦈",
+    habitats: ["surf", "bay"],
+    peakMonths: [6, 7, 8, 9, 10],
+    tidePref: "dawnDusk",
+    windClarity: "chop",
+    structure: "Deep surf gutters, headland washes & seaway entrances at low light.",
+    baitLure: "Ganged pilchards, garfish; 30–65g metal slugs retrieved fast.",
+    legal: "Min 35cm · Bag limit 20"
+  },
+  {
+    id: "snapper",
+    name: "Snapper / Squire",
+    icon: "🔴",
+    habitats: ["bay", "reef"],
+    peakMonths: [5, 6, 7, 8, 9],
+    closedSeason: { startMonth: 7, startDay: 15, endMonth: 8, endDay: 15, note: "QLD closed season 15 Jul–15 Aug" },
+    tidePref: "highSlack",
+    windClarity: "any",
+    structure: "Bay reefs, artificial reefs, island drop-offs & rubble patches.",
+    baitLure: "Whole squid, pilchards, 4–5\" jerk shads & paddle tails on 1/4–1/2oz jigheads.",
+    legal: "Min 35cm · Bag limit 4 (max 1 over 70cm)"
+  },
+  {
+    id: "sweetlip",
+    name: "Grass Sweetlip",
+    icon: "🐠",
+    habitats: ["bay", "reef"],
+    peakMonths: [9, 10, 11, 12, 1, 2, 3, 4],
+    tidePref: "dawnDusk",
+    windClarity: "any",
+    structure: "Shallow bay reef edges, coral bommies (Peel, Mud, Harrys) & rubble.",
+    baitLure: "Squid strips, prawns, mullet fillets; 3–4\" prawn soft plastics hopped slow.",
+    legal: "Min 30cm · Bag limit 10"
+  },
+  {
+    id: "squid",
+    name: "Tiger / Arrow Squid",
+    icon: "🦑",
+    habitats: ["bay", "estuary"],
+    peakMonths: [4, 5, 6, 7, 8, 9],
+    tidePref: "highSlack",
+    windClarity: "clean",
+    structure: "Clean eelgrass weed beds, 2–5m drop-offs & lit jetties at dusk.",
+    baitLure: "Size 2.5–3.0 Egi squid jigs (natural in clear water, gold/glow in low light).",
+    legal: "No min size · Bag limit 50"
+  },
+  {
+    id: "jack",
+    name: "Mangrove Jack",
+    icon: "🔥",
+    habitats: ["estuary"],
+    peakMonths: [11, 12, 1, 2, 3, 4],
+    tidePref: "runout",
+    windClarity: "any",
+    structure: "Bridge pylons, rock walls, pontoons & deep mangrove snags.",
+    baitLure: "Live poddy mullet, herring, weedless 3–4\" paddle tails & suspending minnows.",
+    legal: "Min 35cm · Bag limit 5"
+  },
+  {
+    id: "jew",
+    name: "Mulloway (Jewfish)",
+    icon: "🥈",
+    habitats: ["surf", "estuary", "reef"],
+    peakMonths: [4, 5, 6, 7, 8, 9, 10],
+    tidePref: "highSlack",
+    windClarity: "any",
+    structure: "Deep beach gutters at night, river mouth holes, rock walls & artificial reefs.",
+    baitLure: "Live mullet/tailor, fresh squid slabs; 5–7\" paddle tails & soft vibes.",
+    legal: "Min 75cm · Bag limit 2 (kept whole on boat)"
+  }
+];
+
+// Spot types: "surf" | "bay" | "estuary" | "reef"
 const LOCATIONS = [
-  // Redlands & Southern Bay
-  { id: "wellington", group: "Redlands & Southern Bay", name: "Wellington Point", lat: -27.468, lon: 153.242, note: "Protected in W–SW; exposed to N–NE chop." },
-  { id: "cleveland", group: "Redlands & Southern Bay", name: "Cleveland Point / Raby Bay", lat: -27.510, lon: 153.290, note: "Easy launch for Peel & Harry Atkinsons." },
-  { id: "peel", group: "Redlands & Southern Bay", name: "Peel Island", lat: -27.498, lon: 153.356, note: "Great lee shelter on opposite side of wind." },
-  { id: "victoria", group: "Redlands & Southern Bay", name: "Victoria Point / Coochiemudlo", lat: -27.580, lon: 153.320, note: "Sheltered southern bay waters." },
-  { id: "dunwich", group: "Redlands & Southern Bay", name: "Dunwich / Amity Point", lat: -27.450, lon: 153.430, note: "Strong tidal run near Amity & Rainbow Channel." },
+  // Brisbane North & Redcliffe Beaches
+  { id: "nudgee", group: "Brisbane North & Redcliffe Beaches", type: "bay", name: "Nudgee Beach", lat: -27.345, lon: 153.100, note: "Shallow bay flats; best on incoming tide for whiting & flathead." },
+  { id: "sandgate", group: "Brisbane North & Redcliffe Beaches", type: "bay", name: "Sandgate / Shorncliffe Beach", lat: -27.322, lon: 153.076, note: "Pier & tidal flats; sheltered in W–SW winds." },
+  { id: "margate", group: "Brisbane North & Redcliffe Beaches", type: "bay", name: "Margate Beach", lat: -27.246, lon: 153.112, note: "Bramble Bay foreshore; bream & flathead along rock ledges." },
+  { id: "suttons", group: "Brisbane North & Redcliffe Beaches", type: "bay", name: "Suttons Beach (Redcliffe)", lat: -27.234, lon: 153.114, note: "Calm bay beach; jetty & shallow weed edges." },
+  { id: "queens", group: "Brisbane North & Redcliffe Beaches", type: "bay", name: "Queens Beach (Scarborough)", lat: -27.211, lon: 153.116, note: "Sandy bay stretch; whiting & flathead on rising tide." },
+  { id: "scarboroughbeach", group: "Brisbane North & Redcliffe Beaches", type: "bay", name: "Scarborough Beach", lat: -27.200, lon: 153.112, note: "Northern peninsula foreshore; reef ledges close in." },
 
-  // Moreton Island
-  { id: "tangalooma", group: "Moreton Island", name: "Tangalooma Wrecks", lat: -27.163, lon: 153.368, note: "Open bay crossing; watch afternoon NE sea breeze." },
-  { id: "bulwer", group: "Moreton Island", name: "Bulwer / Cowan", lat: -27.082, lon: 153.363, note: "Deep drop-offs; sheltered in E–SE winds." },
-  { id: "kooringal", group: "Moreton Island", name: "Kooringal (South Moreton)", lat: -27.345, lon: 153.402, note: "Watch sandbanks on low tide." },
+  // Bribie Island Beaches
+  { id: "redbeach", group: "Bribie Island Beaches", type: "bay", name: "Red Beach (Bribie)", lat: -27.090, lon: 153.168, note: "Southern tip of Bribie; good bay whiting & flathead." },
+  { id: "bongaree", group: "Bribie Island Beaches", type: "estuary", name: "Bongaree / Sylvan Beach", lat: -27.081, lon: 153.155, note: "Sheltered Pumicestone Passage; great flats & jetty." },
+  { id: "banksia", group: "Bribie Island Beaches", type: "estuary", name: "Banksia Beach (Bribie)", lat: -27.048, lon: 153.144, note: "Calm passage sandbanks; summer whiting & bream." },
+  { id: "woorim", group: "Bribie Island Beaches", type: "surf", name: "Woorim Beach (Bribie)", lat: -27.068, lon: 153.208, note: "Open surf beach; dart, whiting & tailor gutters." },
+  { id: "bribieocean", group: "Bribie Island Beaches", type: "surf", name: "Bribie Ocean Beach (4WD)", lat: -26.970, lon: 153.175, note: "Long 4WD surf stretch; deep gutters for tailor, dart & jew." },
 
-  // Reefs & Beacons
-  { id: "harryatkinson", group: "Reefs & Beacons", name: "Harry Atkinsons Reef", lat: -27.416, lon: 153.310, note: "Exposed mid-bay reef; short chop builds fast over 12kt." },
-  { id: "curtin", group: "Reefs & Beacons", name: "Curtin Artificial Reef", lat: -27.110, lon: 153.355, note: "Deep bay reef; strong current on spring tides." },
-  { id: "mud", group: "Reefs & Beacons", name: "Mud Island", lat: -27.335, lon: 153.250, note: "Classic snapper grounds; lee side fishable up to 15kt." },
-  { id: "sthelena", group: "Reefs & Beacons", name: "St Helena Island", lat: -27.386, lon: 153.235, note: "Good shallow reef edges around high slack." },
-  { id: "fourbeacons", group: "Reefs & Beacons", name: "The Four Beacons", lat: -27.140, lon: 153.290, note: "Open northern bay; watch wind-against-tide." },
+  // Sunshine Coast: Caloundra to Kawana
+  { id: "golden", group: "Sunshine Coast: Caloundra – Kawana", type: "estuary", name: "Golden Beach", lat: -26.822, lon: 153.123, note: "Protected northern Pumicestone Passage; flathead & whiting." },
+  { id: "bulcock", group: "Sunshine Coast: Caloundra – Kawana", type: "estuary", name: "Bulcock Beach", lat: -26.805, lon: 153.133, note: "Bar entrance & strong tidal flow; trevally, bream & flathead." },
+  { id: "kings", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Kings Beach", lat: -26.803, lon: 153.143, note: "South-facing surf beach; headland wash holds bream & tailor." },
+  { id: "shelly", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Shelly Beach", lat: -26.798, lon: 153.148, note: "Rocky reefs & tidal pools; great bream & dart spot." },
+  { id: "moffat", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Moffat Beach", lat: -26.790, lon: 153.144, note: "Headland & Tooway Creek mouth; tailor, bream & flathead." },
+  { id: "dicky", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Dicky Beach", lat: -26.782, lon: 153.139, note: "Open surf beach; consistent whiting & dart gutters." },
+  { id: "currimundi", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Currimundi Beach", lat: -26.768, lon: 153.136, note: "Lake mouth entrance; prime flathead, whiting & dart." },
+  { id: "wurtulla", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Wurtulla Beach", lat: -26.750, lon: 153.136, note: "Less crowded open beach; reliable summer whiting gutters." },
+  { id: "bokarina", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Bokarina Beach", lat: -26.737, lon: 153.136, note: "Clean open surf stretch; dart, whiting & winter tailor." },
+  { id: "warana", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Warana Beach", lat: -26.723, lon: 153.136, note: "Long sandbank gutter system; great for drone gutter-spotting." },
+  { id: "kawana", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Buddina / Kawana Beach", lat: -26.705, lon: 153.138, note: "Prime Coast surf fishing; whiting, dart, bream & jew." },
+  { id: "cartwright", group: "Sunshine Coast: Caloundra – Kawana", type: "surf", name: "Point Cartwright", lat: -26.680, lon: 153.139, note: "Headland rocks & Mooloolaba rockwall; tailor, bream & jew." },
 
-  // Northern Bay & Bribie
-  { id: "pine", group: "Northern Bay & Bribie", name: "Pine River", lat: -27.284, lon: 153.076, note: "Sheltered estuary; toggle 'Sheltered' if staying inside." },
-  { id: "scarborough", group: "Northern Bay & Bribie", name: "Scarborough Reef", lat: -27.195, lon: 153.120, note: "Close to ramp; best early before sea breeze." },
-  { id: "bongaree", group: "Northern Bay & Bribie", name: "Bribie / Pumicestone Passage", lat: -27.080, lon: 153.155, note: "Sheltered channel; great whiting & flathead flats." },
-  { id: "woorim", group: "Northern Bay & Bribie", name: "Woorim Beach (Bribie)", lat: -27.068, lon: 153.208, note: "Open surf beach; switch to Beach / Surf profile." },
+  // Sunshine Coast: Mooloolaba to Coolum
+  { id: "mooloolabaspit", group: "Sunshine Coast: Mooloolaba – Coolum", type: "estuary", name: "Mooloolaba Spit", lat: -26.684, lon: 153.133, note: "Rockwall-protected water; easy bream, flathead & whiting." },
+  { id: "mooloolaba", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Mooloolaba Beach", lat: -26.681, lon: 153.122, note: "North-facing; sheltered from SE swell & winds." },
+  { id: "alexandra", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Alexandra Headland", lat: -26.670, lon: 153.109, note: "Rocky headland point & surf beach; bream & tailor early." },
+  { id: "maroochydore", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Maroochydore / Cotton Tree", lat: -26.655, lon: 153.100, note: "River mouth sandbanks & beach; top whiting & flathead." },
+  { id: "mudjimba", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Mudjimba Beach", lat: -26.618, lon: 153.101, note: "North of Maroochy mouth; great gutters facing Old Woman Island." },
+  { id: "marcoola", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Marcoola Beach", lat: -26.592, lon: 153.099, note: "Open surf beach; whiting, dart & evening jewfish." },
+  { id: "yaroomba", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Yaroomba Beach", lat: -26.557, lon: 153.097, note: "Quiet stretch under Mt Coolum; deep gutters & coffee rock." },
+  { id: "coolum", group: "Sunshine Coast: Mooloolaba – Coolum", type: "surf", name: "Coolum Beach", lat: -26.528, lon: 153.092, note: "Point Perry headland & open surf gutters; dart & tailor." },
 
-  // Sunshine Coast
-  { id: "caloundra", group: "Sunshine Coast", name: "Caloundra Bar / Currimundi", lat: -26.808, lon: 153.145, note: "Beach gutters & bar; watch swell period & SE winds." },
-  { id: "kawana", group: "Sunshine Coast", name: "Kawana / Buddina Beach", lat: -26.715, lon: 153.138, note: "Prime summer sand whiting & dart surf gutters." },
-  { id: "mooloolaba", group: "Sunshine Coast", name: "Mooloolaba River & Rockwall", lat: -26.683, lon: 153.132, note: "Safe all-tide entrance; good estuary & close reefs." },
-  { id: "maroochy", group: "Sunshine Coast", name: "Maroochy River & Mudjimba", lat: -26.645, lon: 153.100, note: "Great flats & beach whiting on incoming tide." },
-  { id: "noosa", group: "Sunshine Coast", name: "Noosa River & North Shore", lat: -26.382, lon: 153.072, note: "Sheltered river mouth or open beach fishing." }
+  // Sunshine Coast: Peregian to Noosa
+  { id: "peregian", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Peregian Beach", lat: -26.481, lon: 153.096, note: "Classic open surf gutters; top dart, whiting & tailor." },
+  { id: "marcus", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Marcus Beach", lat: -26.453, lon: 153.102, note: "Unpatrolled open stretch; fewer crowds, clean gutters." },
+  { id: "castaways", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Castaways Beach", lat: -26.439, lon: 153.105, note: "Deep surf troughs; strong tailor & jew beach after dark." },
+  { id: "sunrise", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Sunrise Beach", lat: -26.421, lon: 153.109, note: "Exposed east-facing surf; dart & whiting on rising tide." },
+  { id: "sunshine", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Sunshine Beach", lat: -26.404, lon: 153.111, note: "Headland corner at north end; great wash for bream & tailor." },
+  { id: "alexandriabay", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Alexandria Bay (Noosa NP)", lat: -26.392, lon: 153.124, note: "Walk-in national park surf beach; deep gutters." },
+  { id: "granitebay", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Granite Bay (Noosa NP)", lat: -26.377, lon: 153.112, note: "North-facing boulder bay; sheltered from S–SE swells." },
+  { id: "teatree", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Tea Tree Bay (Noosa NP)", lat: -26.378, lon: 153.105, note: "Sheltered north-facing cove; clear water & rock edges." },
+  { id: "littlecove", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Little Cove Beach (Noosa)", lat: -26.384, lon: 153.094, note: "Protected corner beside Main Beach; fish dawn/dusk." },
+  { id: "noosamain", group: "Sunshine Coast: Peregian – Noosa", type: "surf", name: "Noosa Main Beach", lat: -26.386, lon: 153.089, note: "North-facing & sheltered in SE winds; best early near rock groin & river mouth." },
+
+  // Moreton Bay Boat Spots, Reefs & Islands
+  { id: "wellington", group: "Moreton Bay & Redlands (Boat)", type: "bay", name: "Wellington Point", lat: -27.468, lon: 153.242, note: "Protected in W–SW; exposed to N–NE chop." },
+  { id: "cleveland", group: "Moreton Bay & Redlands (Boat)", type: "bay", name: "Cleveland Point / Raby Bay", lat: -27.510, lon: 153.290, note: "Easy launch for Peel & Harry Atkinsons." },
+  { id: "peel", group: "Moreton Bay & Redlands (Boat)", type: "reef", name: "Peel Island", lat: -27.498, lon: 153.356, note: "Great lee shelter on opposite side of wind; snapper & sweetlip." },
+  { id: "harryatkinson", group: "Moreton Bay & Redlands (Boat)", type: "reef", name: "Harry Atkinsons Reef", lat: -27.416, lon: 153.310, note: "Exposed mid-bay reef; short chop builds fast over 12kt." },
+  { id: "mud", group: "Moreton Bay & Redlands (Boat)", type: "reef", name: "Mud Island", lat: -27.335, lon: 153.250, note: "Classic snapper grounds; lee side fishable up to 15kt." },
+  { id: "tangalooma", group: "Moreton Bay & Redlands (Boat)", type: "bay", name: "Tangalooma Wrecks", lat: -27.163, lon: 153.368, note: "Open bay crossing; watch afternoon NE sea breeze." },
+  { id: "curtin", group: "Moreton Bay & Redlands (Boat)", type: "reef", name: "Curtin Artificial Reef", lat: -27.110, lon: 153.355, note: "Deep bay reef; strong current on spring tides." },
+  { id: "pine", group: "Moreton Bay & Redlands (Boat)", type: "estuary", name: "Pine River", lat: -27.284, lon: 153.076, note: "Sheltered estuary; toggle 'Sheltered' if staying inside." }
 ];
 
 const QLD_LIMITS = [
